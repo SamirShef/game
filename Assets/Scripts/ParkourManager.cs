@@ -368,10 +368,12 @@ public class ParkourManager : MonoBehaviour
             return;
         }
 
+        Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+        offset.y = hangingOffset.y;
         Vector3 move = Mathf.Sign(Vector3.Dot(moveVec, currentNode.GlobalRight)) * shimmySpeed * Time.deltaTime * currentNode.GlobalRight;
         Vector3 newPos = transform.position + move;
         float newPosProj = currentNode.Project(newPos);
-        newPos = currentNode.PointAt(newPosProj) + hangingOffset;
+        newPos = currentNode.PointAt(newPosProj) + offset;
         currentAnchorPoint = newPos;
 
         controller.enabled = false;
@@ -387,10 +389,20 @@ public class ParkourManager : MonoBehaviour
             return;
         }
 
-        var (oldLeft, oldRight) = CalculatePointForArms(currentAnchorPoint - hangingOffset, bestNode);
+        var (oldLeft, oldRight) = (Vector3.zero, Vector3.zero);
+
+        if (currentNode != null)
+        {
+            Vector3 oldOffset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+            oldOffset.y = hangingOffset.y;
+
+            (oldLeft, oldRight) = CalculatePointForArms(currentAnchorPoint - oldOffset, bestNode);
+        }
 
         currentNode = bestNode;
-        currentAnchorPoint = currentNode.PointAtProject(transform.position) + hangingOffset;
+        Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+        offset.y = hangingOffset.y;
+        currentAnchorPoint = currentNode.PointAtProject(transform.position) + offset;
 
         Vector3 toNextNode = currentAnchorPoint - transform.position;
         float dot = Vector3.Dot(toNextNode.normalized, transform.right);
@@ -398,8 +410,11 @@ public class ParkourManager : MonoBehaviour
         {
             if (animator != null)
             {
-                var (newLeft, newRight) = CalculatePointForArms(currentAnchorPoint - hangingOffset, bestNode);
-                animBridge.SetPositionsForHandsOld(oldLeft, oldRight);
+                var (newLeft, newRight) = CalculatePointForArms(currentAnchorPoint - offset, bestNode);
+                if (oldLeft != Vector3.zero && oldRight != Vector3.zero)
+                {
+                    animBridge.SetPositionsForHandsOld(oldLeft, oldRight);
+                }
                 animBridge.SetPositionsForHandsNext(newLeft, newRight);
                 if (Mathf.Sign(dot) == 1f)
                 {
@@ -449,7 +464,9 @@ public class ParkourManager : MonoBehaviour
             ctx.State = PlayerState.Hanging;
             if (animator != null)
             {
-                var (left, right) = CalculatePointForArms(currentAnchorPoint - hangingOffset, currentNode);
+                Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+                offset.y = hangingOffset.y;
+                var (left, right) = CalculatePointForArms(currentAnchorPoint - offset, currentNode);
                 animBridge.SetPositionsForHands(left, right);
                 animBridge.ApplyHandIK();
                 animator.CrossFade("Hanging Idle", 0.15f);
