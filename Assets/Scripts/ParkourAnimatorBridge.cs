@@ -159,6 +159,10 @@ class ParkourAnimatorBridge : MonoBehaviour
 
     private void OnAnimatorMove()
     {
+        if (!parkourManager.IsRootMotionWorks)
+        {
+            return;
+        }
         controller.enabled = false;
         transform.parent.position += animator.deltaPosition;
         controller.enabled = true;

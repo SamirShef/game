@@ -3,6 +3,7 @@ using UnityEngine;
 [RequireComponent(typeof(CharacterController), typeof(PlayerContext))]
 public class ParkourManager : MonoBehaviour
 {
+    public bool IsRootMotionWorks => rootMotionWorks;
     [SerializeField] private KeyCode highProfileKey = KeyCode.LeftShift;
     [SerializeField] private KeyCode jumpKey = KeyCode.Space;
     [SerializeField] private KeyCode dropKey = KeyCode.E;
@@ -12,6 +13,9 @@ public class ParkourManager : MonoBehaviour
     [SerializeField] private float handLength = 0.1f;
     [SerializeField] private float shoulderLength = 0.5f;
     [SerializeField] private float minDistanceToJumpLeftRightInHanging = 1.5f;
+    [SerializeField] private float transferRotationSpeed = 180f;
+    [SerializeField] private float transferMovingSpeed = 3f;
+    [SerializeField] private float shimmySpeed = 2f;
     private const float boxForwardDistance = 1.5f;
     private LayerMask nodeLayer;
     private const int maxNodesForScan = 15;
@@ -26,9 +30,6 @@ public class ParkourManager : MonoBehaviour
 
     private ParkourNode currentNode = null;
     private Vector3 currentAnchorPoint = Vector3.zero;
-    private const float transferRotationSpeed = 180f;
-    private const float transferMovingSpeed = 3f;
-    private const float shimmySpeed = 2f;
 
     private bool rootMotionWorks = false;
 
@@ -60,7 +61,7 @@ public class ParkourManager : MonoBehaviour
 
     private void Update()
     {
-        if (rootMotionWorks && !animator.IsInTransition(0))
+        if (currentNode != null && rootMotionWorks && !animator.IsInTransition(0))
         {
             MatchTargetWeightMask positionMask = new(Vector3.one, 0f);
 
@@ -336,6 +337,9 @@ public class ParkourManager : MonoBehaviour
         currentNode = null;
         if (animator != null)
         {
+            animBridge.ResetHandIK();
+            animBridge.ResetHandPositions();
+            rootMotionWorks = true;
             animator.CrossFade("Climbing", 0.15f);
         }
     }
@@ -428,6 +432,11 @@ public class ParkourManager : MonoBehaviour
             }
         }
 
+        if (animator != null && ctx.State == PlayerState.Hanging)
+        {
+            animBridge.ResetHandIK();
+            animator.CrossFade("Climbing Up Wall", 0.15f);
+        }
         ctx.State = PlayerState.Climbing;
     }
 
