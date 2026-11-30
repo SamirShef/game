@@ -656,6 +656,10 @@ MonoBehaviour:
   handLength: 0.1
   shoulderLength: 0.5
   minDistanceToJumpLeftRightInHanging: 1.5
+  minDistanceToJumpUpDownInHanging: 1.5
+  transferRotationSpeed: 180
+  transferMovingSpeed: 2
+  shimmySpeed: 2
 --- !u!114 &72440912
 MonoBehaviour:
   m_ObjectHideFlags: 0

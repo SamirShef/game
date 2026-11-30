@@ -19,6 +19,16 @@ class ParkourAnimatorBridge : MonoBehaviour
 
     private Vector3 currentAnchorPoint = Vector3.zero;
 
+    public enum HandState
+    {
+        None,
+        Left,
+        Right
+    }
+
+    private HandState currentHandState = HandState.None;
+    public HandState CurrentHandState => currentHandState;
+
     private void Awake()
     {
         parkourManager = GetComponentInParent<ParkourManager>();
@@ -75,22 +85,52 @@ class ParkourAnimatorBridge : MonoBehaviour
         SetRightHandPosition(right);
     }
 
-    public void SetPositionsForHandsFromOld()
+    public void SetLeftHandPositionFromOld()
     {
         leftHandTarget = leftHandTargetOld;
+    }
+
+    public void SetRightHandPositionFromOld()
+    {
         rightHandTarget = rightHandTargetOld;
+    }
+
+    public void SetPositionsForHandsFromOld()
+    {
+        SetLeftHandPositionFromOld();
+        SetRightHandPositionFromOld();
+    }
+
+    public void SetLeftHandPositionFromNext()
+    {
+        leftHandTarget = leftHandTargetNext;
+    }
+
+    public void SetRightHandPositionFromNext()
+    {
+        rightHandTarget = rightHandTargetNext;
     }
 
     public void SetPositionsForHandsFromNext()
     {
-        leftHandTarget = leftHandTargetNext;
-        rightHandTarget = rightHandTargetNext;
+        SetLeftHandPositionFromNext();
+        SetRightHandPositionFromNext();
     }
 
     public void SetHandIK(float left, float right)
     {
         leftHandIKWeight = left;
         rightHandIKWeight = right;
+    }
+
+    public void ApplyLeftHandIK()
+    {
+        leftHandIKWeight = 1f;
+    }
+
+    public void ApplyRightHandIK()
+    {
+        rightHandIKWeight = 1f;
     }
 
     public void ApplyHandIK()
@@ -103,12 +143,18 @@ class ParkourAnimatorBridge : MonoBehaviour
         currentAnchorPoint = anchorPoint;
     }
 
+    public void SetHandState(HandState state)
+    {
+        currentHandState = state;
+    }
+
     public void ClimbUp()
     {
         controller.enabled = false;
         transform.parent.position = currentAnchorPoint;
         controller.enabled = true;
         ctx.State = PlayerState.Idle;
+        RootMotionNotWorks();
         ResetCurrentAnchorPoint();
     }
 
@@ -117,10 +163,20 @@ class ParkourAnimatorBridge : MonoBehaviour
         currentAnchorPoint = Vector3.zero;
     }
 
+    public void ResetLeftHandIK()
+    {
+        leftHandIKWeight = 0;
+    }
+
+    public void ResetRightHandIK()
+    {
+        rightHandIKWeight = 0;
+    }
+
     public void ResetHandIK()
     {
-        leftHandIKWeight = 0f;
-        rightHandIKWeight = 0f;
+        ResetLeftHandIK();
+        ResetRightHandIK();
     }
 
     public void ResetHandPositions()

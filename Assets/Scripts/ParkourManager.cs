@@ -13,6 +13,7 @@ public class ParkourManager : MonoBehaviour
     [SerializeField] private float handLength = 0.1f;
     [SerializeField] private float shoulderLength = 0.5f;
     [SerializeField] private float minDistanceToJumpLeftRightInHanging = 1.5f;
+    [SerializeField] private float minDistanceToJumpUpDownInHanging = 1.5f;
     [SerializeField] private float transferRotationSpeed = 180f;
     [SerializeField] private float transferMovingSpeed = 3f;
     [SerializeField] private float shimmySpeed = 2f;
@@ -32,6 +33,7 @@ public class ParkourManager : MonoBehaviour
     private Vector3 currentAnchorPoint = Vector3.zero;
 
     private bool rootMotionWorks = false;
+    private bool playingClimbUpDownAnim = false;
 
     private struct ParkourEdgeCandidate
     {
@@ -61,6 +63,13 @@ public class ParkourManager : MonoBehaviour
 
     private void Update()
     {
+        if (!playingClimbUpDownAnim && animator != null)
+        {
+            animator.speed = 1f;
+        }
+
+        playingClimbUpDownAnim = animator != null && ctx.State == PlayerState.Climbing && animator.GetCurrentAnimatorStateInfo(0).IsName("Climbing Up Wall");
+
         if (currentNode != null && rootMotionWorks && !animator.IsInTransition(0))
         {
             MatchTargetWeightMask positionMask = new(Vector3.one, 0f);
@@ -298,6 +307,8 @@ public class ParkourManager : MonoBehaviour
                     ClimbUp(posToTransfer);
                 }
             }
+
+            PlayHangingAnim();
             return;
         }
 
@@ -394,6 +405,9 @@ public class ParkourManager : MonoBehaviour
         }
 
         var (oldLeft, oldRight) = (Vector3.zero, Vector3.zero);
+        float inputY = Input.GetAxisRaw("Vertical");
+        float inputX = Input.GetAxisRaw("Horizontal");
+        Vector2 inputVec = new(inputX, inputY);
 
         if (currentNode != null)
         {
@@ -407,14 +421,16 @@ public class ParkourManager : MonoBehaviour
         Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
         offset.y = hangingOffset.y;
         currentAnchorPoint = currentNode.PointAtProject(transform.position) + offset;
+        float distance = Vector3.Distance(transform.position, currentAnchorPoint);
 
         Vector3 toNextNode = currentAnchorPoint - transform.position;
         float dot = Vector3.Dot(toNextNode.normalized, transform.right);
+        var (newLeft, newRight) = CalculatePointForArms(currentAnchorPoint - offset, bestNode);
+
         if (Mathf.Abs(dot) >= 0.7 && toNextNode.magnitude >= minDistanceToJumpLeftRightInHanging)
         {
             if (animator != null)
             {
-                var (newLeft, newRight) = CalculatePointForArms(currentAnchorPoint - offset, bestNode);
                 if (oldLeft != Vector3.zero && oldRight != Vector3.zero)
                 {
                     animBridge.SetPositionsForHandsOld(oldLeft, oldRight);
@@ -432,11 +448,43 @@ public class ParkourManager : MonoBehaviour
             }
         }
 
-        if (animator != null && ctx.State == PlayerState.Hanging)
+        if (animator != null && ctx.State == PlayerState.Hanging && !rootMotionWorks && !playingClimbUpDownAnim && !Mathf.Approximately(inputY, 0f) && distance < minDistanceToJumpUpDownInHanging)
         {
             animBridge.ResetHandIK();
             animator.CrossFade("Climbing Up Wall", 0.15f);
+            playingClimbUpDownAnim = true;
         }
+        else if (distance >= minDistanceToJumpUpDownInHanging)
+        {
+            Debug.Log($"Jumping to ledge up/down (distance = {distance}, minDistanceToJump = {minDistanceToJumpUpDownInHanging})");
+        }
+
+        if (playingClimbUpDownAnim)
+        {
+            var clip = GetAnimationClipByName("Climbing Up Wall");
+            float duration = distance / transferMovingSpeed;
+            float halfClipTime = clip.length * 0.5f;
+            float lastSpeed = animator.speed;
+            animator.speed = halfClipTime / duration;
+            Debug.Log($"duration = {duration}, halfClipTime = {halfClipTime}");
+            Debug.Log($"last speed = {lastSpeed}, new speed = {animator.speed}");
+            var handState = animBridge.CurrentHandState;
+            if (handState == ParkourAnimatorBridge.HandState.None || handState == ParkourAnimatorBridge.HandState.Right)
+            {
+                animBridge.SetLeftHandPositionOld(oldLeft);
+                animBridge.SetLeftHandPositionNext(newLeft);
+                animBridge.SetLeftHandPosition(oldLeft);
+                animBridge.SetRightHandPositionNext(newRight);
+            }
+            else
+            {
+                animBridge.SetRightHandPositionOld(oldRight);
+                animBridge.SetRightHandPositionNext(newRight);
+                animBridge.SetRightHandPosition(oldRight);
+                animBridge.SetLeftHandPositionNext(newLeft);
+            }
+        }
+
         ctx.State = PlayerState.Climbing;
     }
 
@@ -471,14 +519,14 @@ public class ParkourManager : MonoBehaviour
         if (transform.position == targetPos && transform.rotation == targetRot)
         {
             ctx.State = PlayerState.Hanging;
-            if (animator != null)
+
+            float inputX = Input.GetAxisRaw("Horizontal");
+            float inputY = Input.GetAxisRaw("Vertical");
+            Vector2 inputVec = new(inputX, inputY);
+
+            if (inputVec.sqrMagnitude <= 0.001f)
             {
-                Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
-                offset.y = hangingOffset.y;
-                var (left, right) = CalculatePointForArms(currentAnchorPoint - offset, currentNode);
-                animBridge.SetPositionsForHands(left, right);
-                animBridge.ApplyHandIK();
-                animator.CrossFade("Hanging Idle", 0.15f);
+                PlayHangingAnim();
             }
             return;
         }
@@ -504,6 +552,37 @@ public class ParkourManager : MonoBehaviour
         Vector3 right = currentLedgePointForArms + node.Right * distance;
 
         return (left, right);
+    }
+
+    private void PlayHangingAnim()
+    {
+        if (animator != null && currentNode != null)
+        {
+            Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+            offset.y = hangingOffset.y;
+            var (left, right) = CalculatePointForArms(currentAnchorPoint - offset, currentNode);
+            animBridge.SetPositionsForHands(left, right);
+            animBridge.ApplyHandIK();
+            animator.CrossFade("Hanging Idle", 0.15f);
+            playingClimbUpDownAnim = false;
+        }
+    }
+
+    private AnimationClip GetAnimationClipByName(string clipName)
+    {
+        if (animator == null || animator.runtimeAnimatorController == null)
+        {
+            return null;
+        }
+
+        foreach (AnimationClip clip in animator.runtimeAnimatorController.animationClips)
+        {
+            if (clip.name == clipName)
+            {
+                return clip;
+            }
+        }
+        return null;
     }
 
     private void OnDrawGizmos()
