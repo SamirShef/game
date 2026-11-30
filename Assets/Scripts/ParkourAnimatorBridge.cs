@@ -3,6 +3,8 @@ using UnityEngine;
 [RequireComponent(typeof(Animator))]
 class ParkourAnimatorBridge : MonoBehaviour
 {
+    [SerializeField] private float ikChangingSpeed = 4f;
+
     private ParkourManager parkourManager;
     private CharacterController controller;
     private PlayerContext ctx;
@@ -10,6 +12,9 @@ class ParkourAnimatorBridge : MonoBehaviour
 
     private float leftHandIKWeight = 0f;
     private float rightHandIKWeight = 0f;
+    private float leftHandTargetIKWeight = 0f;
+    private float rightHandTargetIKWeight = 0f;
+
     private Vector3 leftHandTargetOld = Vector3.zero;
     private Vector3 rightHandTargetOld = Vector3.zero;
     private Vector3 leftHandTargetNext = Vector3.zero;
@@ -35,6 +40,12 @@ class ParkourAnimatorBridge : MonoBehaviour
         controller = GetComponentInParent<CharacterController>();
         ctx = GetComponentInParent<PlayerContext>();
         animator = GetComponent<Animator>();
+    }
+
+    private void Update()
+    {
+        leftHandIKWeight = Mathf.MoveTowards(leftHandIKWeight, leftHandTargetIKWeight, ikChangingSpeed * Time.deltaTime);
+        rightHandIKWeight = Mathf.MoveTowards(rightHandIKWeight, rightHandTargetIKWeight, ikChangingSpeed * Time.deltaTime);
     }
 
     public void SetLeftHandPositionOld(Vector3 pos)
@@ -119,18 +130,18 @@ class ParkourAnimatorBridge : MonoBehaviour
 
     public void SetHandIK(float left, float right)
     {
-        leftHandIKWeight = left;
-        rightHandIKWeight = right;
+        leftHandTargetIKWeight = left;
+        rightHandTargetIKWeight = right;
     }
 
     public void ApplyLeftHandIK()
     {
-        leftHandIKWeight = 1f;
+        leftHandTargetIKWeight = 1f;
     }
 
     public void ApplyRightHandIK()
     {
-        rightHandIKWeight = 1f;
+        rightHandTargetIKWeight = 1f;
     }
 
     public void ApplyHandIK()
@@ -165,12 +176,12 @@ class ParkourAnimatorBridge : MonoBehaviour
 
     public void ResetLeftHandIK()
     {
-        leftHandIKWeight = 0;
+        leftHandTargetIKWeight = 0;
     }
 
     public void ResetRightHandIK()
     {
-        rightHandIKWeight = 0;
+        rightHandTargetIKWeight = 0;
     }
 
     public void ResetHandIK()

@@ -68,7 +68,8 @@ public class ParkourManager : MonoBehaviour
             animator.speed = 1f;
         }
 
-        playingClimbUpDownAnim = animator != null && ctx.State == PlayerState.Climbing && animator.GetCurrentAnimatorStateInfo(0).IsName("Climbing Up Wall");
+        string climbingAnimName = Input.GetAxisRaw("Vertical") > 0 ? "Climbing Up Wall" : "Climbing Down Wall";
+        playingClimbUpDownAnim = animator != null && ctx.State == PlayerState.Climbing && animator.GetCurrentAnimatorStateInfo(0).IsName(climbingAnimName);
 
         if (currentNode != null && rootMotionWorks && !animator.IsInTransition(0))
         {
@@ -448,20 +449,23 @@ public class ParkourManager : MonoBehaviour
             }
         }
 
+        string climbingAnimName = inputY > 0 ? "Climbing Up Wall" : "Climbing Down Wall";
         if (animator != null && ctx.State == PlayerState.Hanging && !rootMotionWorks && !playingClimbUpDownAnim && !Mathf.Approximately(inputY, 0f) && distance < minDistanceToJumpUpDownInHanging)
         {
             animBridge.ResetHandIK();
-            animator.CrossFade("Climbing Up Wall", 0.15f);
+            animator.CrossFade(climbingAnimName, 0.15f);
             playingClimbUpDownAnim = true;
         }
         else if (distance >= minDistanceToJumpUpDownInHanging)
         {
+            PlayHangingAnim();
+            playingClimbUpDownAnim = false;
             Debug.Log($"Jumping to ledge up/down (distance = {distance}, minDistanceToJump = {minDistanceToJumpUpDownInHanging})");
         }
 
         if (playingClimbUpDownAnim)
         {
-            var clip = GetAnimationClipByName("Climbing Up Wall");
+            var clip = GetAnimationClipByName(climbingAnimName);
             float duration = distance / transferMovingSpeed;
             float halfClipTime = clip.length * 0.5f;
             float lastSpeed = animator.speed;
@@ -471,17 +475,37 @@ public class ParkourManager : MonoBehaviour
             var handState = animBridge.CurrentHandState;
             if (handState == ParkourAnimatorBridge.HandState.None || handState == ParkourAnimatorBridge.HandState.Right)
             {
-                animBridge.SetLeftHandPositionOld(oldLeft);
-                animBridge.SetLeftHandPositionNext(newLeft);
-                animBridge.SetLeftHandPosition(oldLeft);
-                animBridge.SetRightHandPositionNext(newRight);
+                if (inputY > 0)
+                {
+                    animBridge.SetLeftHandPositionOld(oldLeft);
+                    animBridge.SetLeftHandPositionNext(newLeft);
+                    animBridge.SetLeftHandPosition(oldLeft);
+                    animBridge.SetRightHandPositionNext(newRight);
+                }
+                else
+                {
+                    animBridge.SetRightHandPositionOld(oldRight);
+                    animBridge.SetRightHandPositionNext(newRight);
+                    animBridge.SetRightHandPosition(oldRight);
+                    animBridge.SetLeftHandPositionNext(newLeft);
+                }
             }
             else
             {
-                animBridge.SetRightHandPositionOld(oldRight);
-                animBridge.SetRightHandPositionNext(newRight);
-                animBridge.SetRightHandPosition(oldRight);
-                animBridge.SetLeftHandPositionNext(newLeft);
+                if (inputY > 0)
+                {
+                    animBridge.SetRightHandPositionOld(oldRight);
+                    animBridge.SetRightHandPositionNext(newRight);
+                    animBridge.SetRightHandPosition(oldRight);
+                    animBridge.SetLeftHandPositionNext(newLeft);
+                }
+                else
+                {
+                    animBridge.SetLeftHandPositionOld(oldLeft);
+                    animBridge.SetLeftHandPositionNext(newLeft);
+                    animBridge.SetLeftHandPosition(oldLeft);
+                    animBridge.SetRightHandPositionNext(newRight);
+                }
             }
         }
 

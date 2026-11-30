@@ -4427,6 +4427,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c485893ede0b53940b14461a6ae0491b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ParkourAnimatorIKBridge
+  ikChangingSpeed: 3
 --- !u!1 &1448313002
 GameObject:
   m_ObjectHideFlags: 0
