@@ -146,7 +146,6 @@ public class ParkourManager : MonoBehaviour
             nodeFullName = $"{curParent.name}/{nodeFullName}";
             curParent = curParent.parent;
         }
-        Debug.Log($"May be drop down ledge: {nodeFullName}");
 
         if (Input.GetKeyDown(dropKey))
         {
@@ -188,7 +187,6 @@ public class ParkourManager : MonoBehaviour
             nodeFullName = $"{curParent.name}/{nodeFullName}";
             curParent = curParent.parent;
         }
-        Debug.Log($"Found entry parkour node: {nodeFullName}");
 
         if (Input.GetKey(highProfileKey) && Input.GetKeyDown(jumpKey))
         {
@@ -320,7 +318,6 @@ public class ParkourManager : MonoBehaviour
             nodeFullName = $"{curParent.name}/{nodeFullName}";
             curParent = curParent.parent;
         }
-        Debug.Log($"Found best edge for transfering: {nodeFullName}");
 
         TransferToNextLedge(bestEdge.TargetNode);
     }
@@ -374,9 +371,6 @@ public class ParkourManager : MonoBehaviour
         }
 
         float project = currentNode.Project(transform.position);
-        Debug.Log($"{project} == {currentNode.Project(currentNode.Start)} = {Mathf.Abs(currentNode.Project(currentNode.Start) - project) <= 0.01f}");
-        Debug.Log($"{project} == {currentNode.Project(currentNode.End)} = {Mathf.Abs(currentNode.Project(currentNode.End) - project) <= 0.01f}");
-        Debug.Log($"{Vector3.Dot(moveVec, currentNode.GlobalRight)}");
         if (Mathf.Abs(currentNode.Project(currentNode.End) - project) <= 0.01f && Vector3.Dot(moveVec, currentNode.GlobalRight) > 0
             || Mathf.Abs(currentNode.Project(currentNode.Start) - project) <= 0.01f && Vector3.Dot(moveVec, currentNode.GlobalRight) < 0)
         {
@@ -468,10 +462,7 @@ public class ParkourManager : MonoBehaviour
             var clip = GetAnimationClipByName(climbingAnimName);
             float duration = distance / transferMovingSpeed;
             float halfClipTime = clip.length * 0.5f;
-            float lastSpeed = animator.speed;
             animator.speed = halfClipTime / duration;
-            Debug.Log($"duration = {duration}, halfClipTime = {halfClipTime}");
-            Debug.Log($"last speed = {lastSpeed}, new speed = {animator.speed}");
             var handState = animBridge.CurrentHandState;
             if (handState == ParkourAnimatorBridge.HandState.None || handState == ParkourAnimatorBridge.HandState.Right)
             {
