@@ -26,12 +26,11 @@ class ParkourAnimatorBridge : MonoBehaviour
 
     public enum HandState
     {
-        None,
         Left,
         Right
     }
 
-    private HandState currentHandState = HandState.None;
+    private HandState currentHandState = HandState.Left;
     public HandState CurrentHandState => currentHandState;
 
     private void Awake()
@@ -134,6 +133,12 @@ class ParkourAnimatorBridge : MonoBehaviour
         rightHandTargetIKWeight = right;
     }
 
+    public void SetRealHandIK(float left, float right)
+    {
+        leftHandIKWeight = left;
+        rightHandIKWeight = right;
+    }
+
     public void ApplyLeftHandIK()
     {
         leftHandTargetIKWeight = 1f;
@@ -198,7 +203,6 @@ class ParkourAnimatorBridge : MonoBehaviour
         rightHandTargetNext = Vector3.zero;
         leftHandTarget = Vector3.zero;
         rightHandTarget = Vector3.zero;
-        Debug.Log("ResetHandPositions");
     }
 
     public void ResetAll()
@@ -206,6 +210,36 @@ class ParkourAnimatorBridge : MonoBehaviour
         ResetCurrentAnchorPoint();
         ResetHandIK();
         ResetHandPositions();
+    }
+
+    public void OnClimbAnimResetHandIK()
+    {
+        if (ctx.State == PlayerState.Hanging || !parkourManager.PlayingClimbUpDownAnim)
+        {
+            return;
+        }
+
+        ResetHandIK();
+    }
+
+    public void OnClimbAnimResetLeftHandIK()
+    {
+        if (ctx.State == PlayerState.Hanging || !parkourManager.PlayingClimbUpDownAnim)
+        {
+            return;
+        }
+
+        ResetLeftHandIK();
+    }
+
+    public void OnClimbAnimResetRightHandIK()
+    {
+        if (ctx.State == PlayerState.Hanging || !parkourManager.PlayingClimbUpDownAnim)
+        {
+            return;
+        }
+
+        ResetRightHandIK();
     }
 
     public void RootMotionNotWorks()

@@ -4,18 +4,20 @@ using UnityEngine;
 public class ParkourManager : MonoBehaviour
 {
     public bool IsRootMotionWorks => rootMotionWorks;
+    public bool PlayingClimbUpDownAnim => playingClimbUpDownAnim;
+
     [SerializeField] private KeyCode highProfileKey = KeyCode.LeftShift;
     [SerializeField] private KeyCode jumpKey = KeyCode.Space;
     [SerializeField] private KeyCode dropKey = KeyCode.E;
     [SerializeField] private Vector3 boxSize = new(1.5f, 2.0f, 2.0f);
     [SerializeField] private LayerMask obstacleLayerMask;
-    [SerializeField] private Vector3 hangingOffset = new(0f, -1.8f, 0f);
+    [SerializeField] private Vector3 hangingOffset = new(0f, -2.2f, -0.3f);
     [SerializeField] private float handLength = 0.1f;
     [SerializeField] private float shoulderLength = 0.5f;
     [SerializeField] private float minDistanceToJumpLeftRightInHanging = 1.5f;
     [SerializeField] private float minDistanceToJumpUpDownInHanging = 1.5f;
     [SerializeField] private float transferRotationSpeed = 180f;
-    [SerializeField] private float transferMovingSpeed = 3f;
+    [SerializeField] private float transferMovingSpeed = 2f;
     [SerializeField] private float shimmySpeed = 2f;
     private const float boxForwardDistance = 1.5f;
     private LayerMask nodeLayer;
@@ -63,13 +65,17 @@ public class ParkourManager : MonoBehaviour
 
     private void Update()
     {
+#if UNITY_EDITOR
+        if (Input.GetKeyDown(KeyCode.F1))
+        {
+            Debug.Break();
+        }
+#endif
+
         if (!playingClimbUpDownAnim && animator != null)
         {
             animator.speed = 1f;
         }
-
-        string climbingAnimName = Input.GetAxisRaw("Vertical") > 0 ? "Climbing Up Wall" : "Climbing Down Wall";
-        playingClimbUpDownAnim = animator != null && ctx.State == PlayerState.Climbing && animator.GetCurrentAnimatorStateInfo(0).IsName(climbingAnimName);
 
         if (currentNode != null && rootMotionWorks && !animator.IsInTransition(0))
         {
@@ -250,46 +256,16 @@ public class ParkourManager : MonoBehaviour
             return;
         }
 
-        ParkourEdge bestEdge = null;
-        float bestScore = -float.MaxValue;
-
         float inputY = Input.GetAxisRaw("Vertical");
         float inputX = Input.GetAxisRaw("Horizontal");
         Vector3 moveVec = (currentNode.GlobalRight * inputX + currentNode.transform.up * inputY).normalized;
 
-        foreach (var edge in currentNode.OutgoingEdges)
+        if (moveVec.sqrMagnitude <= 0.001f)
         {
-            if (!edge.FromRange.IsInto(currentNode.Project(transform.position)))
-            {
-                continue;
-            }
-
-            Vector3 fromPos = currentNode.PointAt((edge.FromRange.From + edge.FromRange.To) / 2);
-            Vector3 rawDir = edge.GetDirection(fromPos);
-            Debug.DrawRay(fromPos, moveVec, Color.blue);
-            float distance = rawDir.magnitude;
-            rawDir.Normalize();
-
-            Vector3 dir = rawDir - currentNode.GlobalNormal * Vector3.Dot(rawDir, currentNode.GlobalNormal);
-            Debug.DrawRay(fromPos, dir, Color.magenta);
-            dir.Normalize();
-
-            float dot = Vector3.Dot(dir, moveVec);
-            if (dot < 0.8f)
-            {
-                continue;
-            }
-
-            float score = dot + maxLedgeTransferDistance - distance;
-
-            if (score > bestScore)
-            {
-                bestScore = score;
-                bestEdge = edge;
-            }
+            return;
         }
 
-        if (bestEdge == null)
+        if (!TryFindNextNode(currentNode, moveVec, out var bestEdge))
         {
             if (Mathf.Approximately(inputY, 0))
             {
@@ -322,6 +298,48 @@ public class ParkourManager : MonoBehaviour
         TransferToNextLedge(bestEdge.TargetNode);
     }
 
+    private bool TryFindNextNode(ParkourNode currentNode, Vector3 moveVec, out ParkourEdge bestEdge)
+    {
+        ParkourEdge bestEdgeTmp = null;
+
+        float bestScore = -float.MaxValue;
+
+        foreach (var edge in currentNode.OutgoingEdges)
+        {
+            if (!edge.FromRange.IsInto(currentNode.Project(transform.position)))
+            {
+                continue;
+            }
+
+            Vector3 fromPos = currentNode.PointAt((edge.FromRange.From + edge.FromRange.To) / 2);
+            Vector3 rawDir = edge.GetDirection(fromPos);
+            Debug.DrawRay(fromPos, moveVec, Color.blue);
+            float distance = rawDir.magnitude;
+            rawDir.Normalize();
+
+            Vector3 dir = rawDir - currentNode.GlobalNormal * Vector3.Dot(rawDir, currentNode.GlobalNormal);
+            Debug.DrawRay(fromPos, dir, Color.magenta);
+            dir.Normalize();
+
+            float dot = Vector3.Dot(dir, moveVec);
+            if (dot < 0.8f)
+            {
+                continue;
+            }
+
+            float score = dot + maxLedgeTransferDistance - distance;
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestEdgeTmp = edge;
+            }
+        }
+
+        bestEdge = bestEdgeTmp;
+        return bestEdgeTmp != null;
+    }
+
     private bool CanClimbUp(out Vector3 posToTransfer)
     {
         posToTransfer = Vector3.zero;
@@ -350,6 +368,7 @@ public class ParkourManager : MonoBehaviour
             animBridge.ResetHandPositions();
             rootMotionWorks = true;
             animator.CrossFade("Climbing", 0.15f);
+            playingClimbUpDownAnim = false;
         }
     }
 
@@ -360,6 +379,7 @@ public class ParkourManager : MonoBehaviour
             return;
         }
 
+        playingClimbUpDownAnim = false;
         float inputY = Input.GetAxisRaw("Vertical");
         float inputX = Input.GetAxisRaw("Horizontal");
         Vector3 moveVec = (currentNode.GlobalRight * inputX + currentNode.transform.up * inputY).normalized;
@@ -403,6 +423,7 @@ public class ParkourManager : MonoBehaviour
         float inputY = Input.GetAxisRaw("Vertical");
         float inputX = Input.GetAxisRaw("Horizontal");
         Vector2 inputVec = new(inputX, inputY);
+        Vector3 moveVec = Vector3.zero;
 
         if (currentNode != null)
         {
@@ -410,6 +431,7 @@ public class ParkourManager : MonoBehaviour
             oldOffset.y = hangingOffset.y;
 
             (oldLeft, oldRight) = CalculatePointForArms(currentAnchorPoint - oldOffset, bestNode);
+            moveVec = (currentNode.GlobalRight * inputX + currentNode.transform.up * inputY).normalized;
         }
 
         currentNode = bestNode;
@@ -444,16 +466,16 @@ public class ParkourManager : MonoBehaviour
         }
 
         string climbingAnimName = inputY > 0 ? "Climbing Up Wall" : "Climbing Down Wall";
+        bool lastPlayingClimbUpDownAnim = playingClimbUpDownAnim;
         if (animator != null && ctx.State == PlayerState.Hanging && !rootMotionWorks && !playingClimbUpDownAnim && !Mathf.Approximately(inputY, 0f) && distance < minDistanceToJumpUpDownInHanging)
         {
-            animBridge.ResetHandIK();
+            animBridge.SetRealHandIK(0f, 0f);
             animator.CrossFade(climbingAnimName, 0.15f);
             playingClimbUpDownAnim = true;
         }
         else if (distance >= minDistanceToJumpUpDownInHanging)
         {
             PlayHangingAnim();
-            playingClimbUpDownAnim = false;
             Debug.Log($"Jumping to ledge up/down (distance = {distance}, minDistanceToJump = {minDistanceToJumpUpDownInHanging})");
         }
 
@@ -464,19 +486,36 @@ public class ParkourManager : MonoBehaviour
             float halfClipTime = clip.length * 0.5f;
             animator.speed = halfClipTime / duration;
             var handState = animBridge.CurrentHandState;
-            if (handState == ParkourAnimatorBridge.HandState.None || handState == ParkourAnimatorBridge.HandState.Right)
+            if (!lastPlayingClimbUpDownAnim)
+            {
+                handState = inputY > 0 ? ParkourAnimatorBridge.HandState.Left : ParkourAnimatorBridge.HandState.Right;
+            }
+
+            bool found = TryFindNextNode(bestNode, moveVec, out var bestEdge);
+            var (newLeadingLeft, newLeadingRight) = found
+                ? CalculatePointForArms(bestEdge.TargetNode.PointAtProject(transform.position), bestEdge.TargetNode)
+                : (newLeft, newRight);
+
+            if (found)
+            {
+                Debug.DrawRay(bestEdge.TargetNode.transform.position, Vector3.up, Color.red, 1f);
+                Debug.DrawRay(newLeadingLeft, Vector3.up, Color.red, 1f);
+                Debug.DrawRay(newLeadingRight, Vector3.up, Color.red, 1f);
+            }
+
+            if (handState == ParkourAnimatorBridge.HandState.Right)
             {
                 if (inputY > 0)
                 {
                     animBridge.SetLeftHandPositionOld(oldLeft);
-                    animBridge.SetLeftHandPositionNext(newLeft);
+                    animBridge.SetLeftHandPositionNext(newLeadingLeft);
                     animBridge.SetLeftHandPosition(oldLeft);
                     animBridge.SetRightHandPositionNext(newRight);
                 }
                 else
                 {
                     animBridge.SetRightHandPositionOld(oldRight);
-                    animBridge.SetRightHandPositionNext(newRight);
+                    animBridge.SetRightHandPositionNext(newLeadingRight);
                     animBridge.SetRightHandPosition(oldRight);
                     animBridge.SetLeftHandPositionNext(newLeft);
                 }
@@ -486,14 +525,14 @@ public class ParkourManager : MonoBehaviour
                 if (inputY > 0)
                 {
                     animBridge.SetRightHandPositionOld(oldRight);
-                    animBridge.SetRightHandPositionNext(newRight);
+                    animBridge.SetRightHandPositionNext(newLeadingRight);
                     animBridge.SetRightHandPosition(oldRight);
                     animBridge.SetLeftHandPositionNext(newLeft);
                 }
                 else
                 {
                     animBridge.SetLeftHandPositionOld(oldLeft);
-                    animBridge.SetLeftHandPositionNext(newLeft);
+                    animBridge.SetLeftHandPositionNext(newLeadingLeft);
                     animBridge.SetLeftHandPosition(oldLeft);
                     animBridge.SetRightHandPositionNext(newRight);
                 }
@@ -578,7 +617,7 @@ public class ParkourManager : MonoBehaviour
             var (left, right) = CalculatePointForArms(currentAnchorPoint - offset, currentNode);
             animBridge.SetPositionsForHands(left, right);
             animBridge.ApplyHandIK();
-            animator.CrossFade("Hanging Idle", 0.15f);
+            animator.CrossFade("Hanging Idle", 0.25f);
             playingClimbUpDownAnim = false;
         }
     }
