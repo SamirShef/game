@@ -24,14 +24,6 @@ class ParkourAnimatorBridge : MonoBehaviour
 
     private Vector3 currentAnchorPoint = Vector3.zero;
 
-    public enum HandState
-    {
-        Left,
-        Right
-    }
-
-    private HandState currentHandState = HandState.Left;
-    public HandState CurrentHandState => currentHandState;
 
     private void Awake()
     {
@@ -157,11 +149,6 @@ class ParkourAnimatorBridge : MonoBehaviour
     public void SetCurrentAnchorPoint(Vector3 anchorPoint)
     {
         currentAnchorPoint = anchorPoint;
-    }
-
-    public void SetHandState(HandState state)
-    {
-        currentHandState = state;
     }
 
     public void ClimbUp()
