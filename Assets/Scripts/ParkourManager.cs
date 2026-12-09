@@ -84,10 +84,8 @@ public class ParkourManager : MonoBehaviour
             animator.speed = 1f;
         }
 
-        if (currentNode != null && rootMotionWorks && ctx.State == PlayerState.BracedHangHop)
+        if (currentNode != null && rootMotionWorks && ctx.State == PlayerState.BracedHangHop && !animator.IsInTransition(0))
         {
-            Debug.Log($"match target to {currentAnchorPoint}");
-
             if (transform.position == currentAnchorPoint)
             {
                 ctx.State = PlayerState.Hanging;
@@ -281,7 +279,6 @@ public class ParkourManager : MonoBehaviour
         {
             return;
         }
-        Debug.Log("ScanNextLedgeOnWall");
 
         float inputY = Input.GetAxisRaw("Vertical");
         float inputX = Input.GetAxisRaw("Horizontal");
@@ -461,10 +458,9 @@ public class ParkourManager : MonoBehaviour
             moveVec = (currentNode.GlobalRight * inputX + currentNode.transform.up * inputY).normalized;
         }
 
-        currentNode = bestNode;
-        Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+        Vector3 offset = hangingOffset.x * -bestNode.GlobalNormal + hangingOffset.z * -bestNode.GlobalNormal;
         offset.y = hangingOffset.y;
-        currentAnchorPoint = currentNode.PointAtProject(transform.position) + offset;
+        currentAnchorPoint = bestNode.PointAtProject(transform.position) + offset;
         float distance = Vector3.Distance(transform.position, currentAnchorPoint);
 
         Vector3 toNextNode = currentAnchorPoint - transform.position;
@@ -497,7 +493,6 @@ public class ParkourManager : MonoBehaviour
         if (animator != null && ctx.State == PlayerState.Hanging && !rootMotionWorks && !playingClimbUpDownAnim && !Mathf.Approximately(inputY, 0f) && distance < minDistanceToJumpUpDownInHanging)
         {
             currentHandState = HandState.Left;
-            Debug.Log($"start climbing. current hand state = {currentHandState}");
             playingClimbUpDownAnim = true;
         }
         else if (distance >= minDistanceToJumpUpDownInHanging)
@@ -514,14 +509,21 @@ public class ParkourManager : MonoBehaviour
                 HandState.Left => HandState.Right,
                 _ => HandState.Left
             };
-            Debug.Log($"continue climbing. current hand state = {currentHandState}");
         }
 
+        currentNode = bestNode;
         ctx.State = PlayerState.Climbing;
 
         string climbClipName = currentHandState == HandState.Left ? "Climbing Up Wall Left Hand" : "Climbing Up Wall Right Hand";
-        animBridge.ResetHandIK();
         animator.CrossFade(climbClipName, 0.15f);
+        if (currentHandState == HandState.Left)
+        {
+            animBridge.SetLeftHandPositionNext(newLeft);
+        }
+        else
+        {
+            animBridge.SetRightHandPositionNext(newRight);
+        }
         rootMotionWorks = true;
     }
 
@@ -561,10 +563,10 @@ public class ParkourManager : MonoBehaviour
         {
             controller.enabled = false;
             transform.position = targetPos;
+            transform.rotation = targetRot;
             controller.enabled = true;
             rootMotionWorks = false;
 
-            Debug.Log($"end of transfering: {currentAnchorPoint}, {transform.position}, {currentNode.transform.parent.name}");
             ctx.State = PlayerState.Hanging;
 
             float inputX = Input.GetAxisRaw("Horizontal");
@@ -617,8 +619,7 @@ public class ParkourManager : MonoBehaviour
             offset.y = hangingOffset.y;
             var (left, right) = CalculatePointForArms(currentAnchorPoint - offset, currentNode);
             animBridge.SetPositionsForHands(left, right);
-            animBridge.ApplyHandIK();
-            animator.CrossFade("Hanging Idle", 0.25f);
+            animator.CrossFade("Hanging Idle", 0.15f);
             playingClimbUpDownAnim = false;
         }
     }

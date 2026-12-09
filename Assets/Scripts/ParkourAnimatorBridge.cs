@@ -10,8 +10,8 @@ class ParkourAnimatorBridge : MonoBehaviour
     private PlayerContext ctx;
     private Animator animator;
 
-    private float leftHandIKWeight = 0f;
-    private float rightHandIKWeight = 0f;
+    [SerializeField] private float leftHandIKWeight = 0f;
+    [SerializeField] private float rightHandIKWeight = 0f;
     private float leftHandTargetIKWeight = 0f;
     private float rightHandTargetIKWeight = 0f;
 
