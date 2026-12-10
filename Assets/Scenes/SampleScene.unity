@@ -4428,6 +4428,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ParkourAnimatorIKBridge
   ikChangingSpeed: 3
+  leftHandIKWeight: 0
+  rightHandIKWeight: 0
 --- !u!1 &1448313002
 GameObject:
   m_ObjectHideFlags: 0

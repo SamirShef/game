@@ -79,49 +79,13 @@ public class ParkourManager : MonoBehaviour
         }
 #endif
 
-        if (!playingClimbUpDownAnim && animator != null)
-        {
-            animator.speed = 1f;
-        }
-
-        if (currentNode != null && rootMotionWorks && ctx.State == PlayerState.BracedHangHop && !animator.IsInTransition(0))
-        {
-            if (transform.position == currentAnchorPoint)
-            {
-                ctx.State = PlayerState.Hanging;
-                PlayHangingAnim();
-                rootMotionWorks = false;
-            }
-
-            MatchTargetWeightMask positionMask = new(Vector3.one, 0f);
-
-            animator.MatchTarget(
-                currentAnchorPoint,
-                Quaternion.LookRotation(-currentNode.GlobalNormal),
-                AvatarTarget.Root,
-                positionMask,
-                0.15f,
-                0.55f
-            );
-        }
-
         ScanDropDownShimmyLedge();
         ScanWallToLedges();
         ScanNextLedgeOnWall();
         Shimmy();
         DropFromHanging();
         TransferIfClimbing();
-
-        if (ctx.State == PlayerState.Hanging || ctx.State == PlayerState.Climbing)
-        {
-            // var (left, right) = CalculatePointForArms(currentAnchorPoint - hangingOffset, currentNode);
-            // animBridge.SetPositionsForHands(left, right);
-            // animBridge.ApplyHandIK();
-        }
-        else
-        {
-            animBridge.ResetHandIK();
-        }
+        TransferIfHangHopping();
     }
 
     private void ScanDropDownShimmyLedge()
@@ -484,9 +448,11 @@ public class ParkourManager : MonoBehaviour
                 {
                     animator.CrossFade("Braced Hang Hop Left", 0.15f);
                 }
+                currentNode = bestNode;
                 ctx.State = PlayerState.BracedHangHop;
                 rootMotionWorks = true;
             }
+            return;
         }
 
         bool lastPlayingClimbUpDownAnim = playingClimbUpDownAnim;
@@ -542,7 +508,16 @@ public class ParkourManager : MonoBehaviour
 
     private void DropIntoHanging(ParkourNode targetNode)
     {
-        TransferToNextLedge(targetNode);
+        currentNode = targetNode;
+        ctx.State = PlayerState.Hanging;
+        Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+        offset.y = hangingOffset.y;
+        currentAnchorPoint = currentNode.PointAtProject(transform.position) + offset;
+        controller.enabled = false;
+        transform.position = currentAnchorPoint;
+        transform.rotation = Quaternion.LookRotation(-currentNode.GlobalNormal);
+        controller.enabled = true;
+        PlayHangingAnim();
     }
 
     private void TransferIfClimbing()
@@ -555,7 +530,7 @@ public class ParkourManager : MonoBehaviour
         Quaternion targetRot = Quaternion.LookRotation(-currentNode.GlobalNormal);
         Vector3 targetPos = currentAnchorPoint;
         float distSqr = (transform.position - targetPos).sqrMagnitude;
-        bool reachedTarget = distSqr <= 0.0025f; // ~5cm
+        bool reachedTarget = distSqr <= 0.0225f; // ~15cm
         var stateInfo = animator.GetCurrentAnimatorStateInfo(0);
         bool animFinishedStep = stateInfo.normalizedTime >= 0.85f;
 
@@ -594,6 +569,61 @@ public class ParkourManager : MonoBehaviour
                 0.85f
             );
         }
+    }
+
+    private void TransferIfHangHopping()
+    {
+        if (ctx.State != PlayerState.BracedHangHop || currentNode == null)
+        {
+            return;
+        }
+
+        Quaternion targetRot = Quaternion.LookRotation(-currentNode.GlobalNormal);
+        Vector3 targetPos = currentAnchorPoint;
+        float distSqr = (transform.position - targetPos).sqrMagnitude;
+        bool reachedTarget = distSqr <= 0.0225f; // ~15cm
+        var stateInfo = animator.GetCurrentAnimatorStateInfo(0);
+        bool animFinishedStep = stateInfo.normalizedTime >= 0.85f;
+
+        if (animFinishedStep && reachedTarget)
+        {
+            controller.enabled = false;
+            transform.position = targetPos;
+            transform.rotation = targetRot;
+            controller.enabled = true;
+            rootMotionWorks = false;
+
+            ctx.State = PlayerState.Hanging;
+
+            float inputX = Input.GetAxisRaw("Horizontal");
+            float inputY = Input.GetAxisRaw("Vertical");
+            Vector2 inputVec = new(inputX, inputY);
+
+            if (inputVec.sqrMagnitude <= 0.001f)
+            {
+                PlayHangingAnim();
+            }
+            return;
+        }
+
+        if (currentNode != null && rootMotionWorks && !animator.IsInTransition(0) && IsHangHopAnimationClip(stateInfo))
+        {
+            MatchTargetWeightMask positionMask = new(Vector3.one, 0f);
+
+            animator.MatchTarget(
+                targetPos,
+                targetRot,
+                AvatarTarget.Root,
+                positionMask,
+                0.15f,
+                0.85f
+            );
+        }
+    }
+
+    private bool IsHangHopAnimationClip(AnimatorStateInfo state)
+    {
+        return state.IsName("Braced Hang Hop Left") || state.IsName("Braced Hang Hop Right");
     }
 
     private (Vector3 left, Vector3 right) CalculatePointForArms(Vector3 currentLedgePointForArms, ParkourNode node)
