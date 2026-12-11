@@ -365,7 +365,7 @@ public class ParkourManager : MonoBehaviour
             animBridge.ResetHandIK();
             animBridge.ResetHandPositions();
             rootMotionWorks = true;
-            animator.CrossFade("Climbing", 0.15f);
+            animator.CrossFade("Climbing", 0.15f, 0, 0f);
             playingClimbUpDownAnim = false;
         }
     }
@@ -453,7 +453,7 @@ public class ParkourManager : MonoBehaviour
                 Vector3 toNextNodeDir = toNextNode.normalized;
                 animator.SetFloat("HopX", Vector3.Dot(toNextNodeDir, currentNode.GlobalRight));
                 animator.SetFloat("HopY", Vector3.Dot(toNextNodeDir, Vector3.up));
-                animator.CrossFade("Braced Hang Hop", 0.15f);
+                animator.CrossFade("Braced Hang Hop", 0.1f, 0, 0f);
                 currentNode = bestNode;
                 ctx.State = PlayerState.BracedHangHop;
                 rootMotionWorks = true;
@@ -462,7 +462,7 @@ public class ParkourManager : MonoBehaviour
         }
 
         bool lastPlayingClimbUpDownAnim = playingClimbUpDownAnim;
-        if (animator != null && ctx.State == PlayerState.Hanging && !rootMotionWorks && !playingClimbUpDownAnim && !Mathf.Approximately(inputY, 0f) && distance < minDistanceToJumpUpDownInHanging)
+        if (animator != null && ctx.State == PlayerState.Hanging && !rootMotionWorks && !playingClimbUpDownAnim && distance < minDistanceToJumpUpDownInHanging)
         {
             currentHandState = HandState.Left;
             playingClimbUpDownAnim = true;
@@ -487,7 +487,8 @@ public class ParkourManager : MonoBehaviour
         ctx.State = PlayerState.Climbing;
 
         string climbClipName = currentHandState == HandState.Left ? "Climbing Up Wall Left Hand" : "Climbing Up Wall Right Hand";
-        animator.CrossFade(climbClipName, 0.15f);
+        animator.CrossFade(climbClipName, 0.15f, 0, 0f);
+        Debug.Log($"Cross fade to {climbClipName}");
         if (currentHandState == HandState.Left)
         {
             animBridge.SetLeftHandPositionNext(newLeft);
@@ -529,7 +530,7 @@ public class ParkourManager : MonoBehaviour
 
     private void TransferIfClimbing()
     {
-        if (ctx.State != PlayerState.Climbing || currentNode == null)
+        if (ctx.State != PlayerState.Climbing || currentNode == null || animator.IsInTransition(0))
         {
             return;
         }
@@ -591,7 +592,7 @@ public class ParkourManager : MonoBehaviour
         var stateInfo = animator.GetCurrentAnimatorStateInfo(0);
         bool animFinishedStep = stateInfo.normalizedTime >= 0.5f && IsHangHopAnimationClip(stateInfo);
 
-        Debug.Log($"{distSqr} ({reachedTarget}), {animFinishedStep}, {rootMotionWorks}, {animator.IsInTransition(0)}, {IsHangHopAnimationClip(stateInfo)}");
+        Debug.Log($"TransferIfHangHopping: {distSqr} ({reachedTarget}), {animFinishedStep}, {rootMotionWorks}, {animator.IsInTransition(0)}, {IsHangHopAnimationClip(stateInfo)}");
 
         if (animFinishedStep && reachedTarget)
         {
@@ -664,7 +665,7 @@ public class ParkourManager : MonoBehaviour
             offset.y = hangingOffset.y;
             var (left, right) = CalculatePointForArms(currentAnchorPoint - offset, currentNode);
             animBridge.SetPositionsForHands(left, right);
-            animator.CrossFade("Hanging Idle", 0.15f);
+            animator.CrossFade("Hanging Idle", 0.15f, 0, 0f);
             playingClimbUpDownAnim = false;
         }
     }
