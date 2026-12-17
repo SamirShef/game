@@ -10,6 +10,7 @@ public enum PlayerState
     ParkourTransition,
     Hanging,
     Climbing,
+    BracedHangHop,
     Shimmy
 }
 

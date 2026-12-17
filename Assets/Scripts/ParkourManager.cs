@@ -3,11 +3,22 @@ using UnityEngine;
 [RequireComponent(typeof(CharacterController), typeof(PlayerContext))]
 public class ParkourManager : MonoBehaviour
 {
+    public bool IsRootMotionWorks => rootMotionWorks;
+    public bool PlayingClimbUpDownAnim => playingClimbUpDownAnim;
+
     [SerializeField] private KeyCode highProfileKey = KeyCode.LeftShift;
     [SerializeField] private KeyCode jumpKey = KeyCode.Space;
     [SerializeField] private KeyCode dropKey = KeyCode.E;
     [SerializeField] private Vector3 boxSize = new(1.5f, 2.0f, 2.0f);
     [SerializeField] private LayerMask obstacleLayerMask;
+    [SerializeField] private Vector3 hangingOffset = new(0f, -2.2f, -0.3f);
+    [SerializeField] private float handLength = 0.1f;
+    [SerializeField] private float shoulderLength = 0.5f;
+    [SerializeField] private float minDistanceToJumpLeftRightInHanging = 1.5f;
+    [SerializeField] private float minDistanceToJumpUpDownInHanging = 1.5f;
+    [SerializeField] private float transferRotationSpeed = 180f;
+    [SerializeField] private float transferMovingSpeed = 2f;
+    [SerializeField] private float shimmySpeed = 2f;
     private const float boxForwardDistance = 1.5f;
     private LayerMask nodeLayer;
     private const int maxNodesForScan = 15;
@@ -17,12 +28,25 @@ public class ParkourManager : MonoBehaviour
 
     private PlayerContext ctx;
     private CharacterController controller;
+    private Animator animator;
+    private ParkourAnimatorBridge animBridge;
 
     private ParkourNode currentNode = null;
-    private Vector3 currentAnchorPoint = Vector3.zero;
-    private const float transferRotationSpeed = 180f;
-    private const float transferMovingSpeed = 3f;
-    private const float shimmySpeed = 2f;
+    [SerializeField] private Vector3 currentAnchorPoint = Vector3.zero;
+
+    private bool rootMotionWorks = false;
+    private bool playingClimbUpDownAnim = false;
+    private HandState currentHandState = HandState.Left;
+
+    private Vector3 targetPosForLinearTransfering = Vector3.zero;
+    private Quaternion targetRotForLinearTransfering = Quaternion.identity;
+    private bool linearTransfer = false;
+
+    private enum HandState
+    {
+        Left,
+        Right
+    }
 
     private struct ParkourEdgeCandidate
     {
@@ -36,21 +60,42 @@ public class ParkourManager : MonoBehaviour
         }
     }
 
+    public void RootMotionNotWorks()
+    {
+        rootMotionWorks = false;
+    }
+
     private void Awake()
     {
         ctx = GetComponent<PlayerContext>();
         controller = GetComponent<CharacterController>();
+        animator = GetComponentInChildren<Animator>();
+        animBridge = GetComponentInChildren<ParkourAnimatorBridge>();
         nodeLayer = LayerMask.GetMask(ParkourNode.LayerName);
     }
 
     private void Update()
     {
+#if UNITY_EDITOR
+        if (Input.GetKeyDown(KeyCode.F1))
+        {
+            Debug.Break();
+        }
+#endif
+
+        if (linearTransfer)
+        {
+            TransferLinear(targetPosForLinearTransfering, targetRotForLinearTransfering);
+            return;
+        }
+
         ScanDropDownShimmyLedge();
-        ScanWallToLedges();
         ScanNextLedgeOnWall();
+        ScanWallToLedges();
         Shimmy();
         DropFromHanging();
         TransferIfClimbing();
+        TransferIfHangHopping();
     }
 
     private void ScanDropDownShimmyLedge()
@@ -95,7 +140,6 @@ public class ParkourManager : MonoBehaviour
             nodeFullName = $"{curParent.name}/{nodeFullName}";
             curParent = curParent.parent;
         }
-        Debug.Log($"May be drop down ledge: {nodeFullName}");
 
         if (Input.GetKeyDown(dropKey))
         {
@@ -105,6 +149,8 @@ public class ParkourManager : MonoBehaviour
 
     private void ScanWallToLedges()
     {
+        // Only when on floor
+
         if (ctx.State != PlayerState.Idle && ctx.State != PlayerState.Locomotion)
         {
             return;
@@ -137,11 +183,18 @@ public class ParkourManager : MonoBehaviour
             nodeFullName = $"{curParent.name}/{nodeFullName}";
             curParent = curParent.parent;
         }
-        Debug.Log($"Found entry parkour node: {nodeFullName}");
 
         if (Input.GetKey(highProfileKey) && Input.GetKeyDown(jumpKey))
         {
-            TransferToNextLedge(bestNode);
+            currentNode = bestNode;
+            Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+            offset.y = hangingOffset.y;
+            currentAnchorPoint = currentNode.PointAtProject(transform.position) + offset;
+            targetPosForLinearTransfering = currentAnchorPoint;
+            targetRotForLinearTransfering = Quaternion.LookRotation(-currentNode.GlobalNormal);
+            linearTransfer = true;
+            ctx.State = PlayerState.Hanging;
+            PlayHangingAnim();
         }
     }
 
@@ -196,17 +249,58 @@ public class ParkourManager : MonoBehaviour
 
     private void ScanNextLedgeOnWall()
     {
-        if (ctx.State != PlayerState.Hanging)
+        if (ctx.State != PlayerState.Hanging || animator.IsInTransition(0))
         {
             return;
         }
 
-        ParkourEdge bestEdge = null;
-        float bestScore = -float.MaxValue;
-
         float inputY = Input.GetAxisRaw("Vertical");
         float inputX = Input.GetAxisRaw("Horizontal");
         Vector3 moveVec = (currentNode.GlobalRight * inputX + currentNode.transform.up * inputY).normalized;
+
+        if (moveVec.sqrMagnitude <= 0.001f)
+        {
+            return;
+        }
+
+        if (!TryFindNextNode(currentNode, moveVec, out var bestEdge))
+        {
+            if (Mathf.Approximately(inputY, 0))
+            {
+                if (currentNode.Length != 0)
+                {
+                    ctx.State = PlayerState.Shimmy;
+                    return;
+                }
+            }
+            else if (inputY > 0)
+            {
+                if (CanClimbUp(out var posToTransfer))
+                {
+                    ClimbUp(posToTransfer);
+                }
+            }
+
+            PlayHangingAnim();
+            return;
+        }
+
+        string nodeFullName = bestEdge.TargetNode.name;
+        Transform curParent = bestEdge.TargetNode.transform.parent;
+        while (curParent != null)
+        {
+            nodeFullName = $"{curParent.name}/{nodeFullName}";
+            curParent = curParent.parent;
+        }
+
+        TransferToNextLedge(bestEdge.TargetNode);
+    }
+
+    private bool TryFindNextNode(ParkourNode currentNode, Vector3 moveVec, out ParkourEdge bestEdge)
+    {
+        ParkourEdge bestEdgeTmp = null;
+
+        float bestScore = -float.MaxValue;
 
         foreach (var edge in currentNode.OutgoingEdges)
         {
@@ -236,50 +330,21 @@ public class ParkourManager : MonoBehaviour
             if (score > bestScore)
             {
                 bestScore = score;
-                bestEdge = edge;
+                bestEdgeTmp = edge;
             }
         }
 
-        if (bestEdge == null)
-        {
-            if (Mathf.Approximately(inputY, 0))
-            {
-                if (currentNode.Length != 0)
-                {
-                    ctx.State = PlayerState.Shimmy;
-                    return;
-                }
-            }
-            else if (inputY > 0)
-            {
-                if (CanClimbUp(out var posToTransfer))
-                {
-                    ClimbUp(posToTransfer);
-                }
-            }
-            return;
-        }
-
-        string nodeFullName = bestEdge.TargetNode.name;
-        Transform curParent = bestEdge.TargetNode.transform.parent;
-        while (curParent != null)
-        {
-            nodeFullName = $"{curParent.name}/{nodeFullName}";
-            curParent = curParent.parent;
-        }
-        Debug.Log($"Found best edge for transfering: {nodeFullName}");
-
-        TransferToNextLedge(bestEdge.TargetNode);
+        bestEdge = bestEdgeTmp;
+        return bestEdgeTmp != null;
     }
 
     private bool CanClimbUp(out Vector3 posToTransfer)
     {
         posToTransfer = Vector3.zero;
-        Vector3 ledgePointForArms = currentNode.PointAtProject(transform.position);
+        Vector3 rawLedgePointForArms = currentNode.PointAtProject(transform.position);
+        Vector3 newPlayerPos = rawLedgePointForArms - currentNode.GlobalNormal * controller.radius;
 
-        Vector3 newPlayerPos = ledgePointForArms - currentNode.GlobalNormal * controller.radius;
-
-        if (Physics.CheckBox(ledgePointForArms + (controller.height / 2 + 0.05f) * Vector3.up, new(controller.radius, controller.height / 2, controller.radius), transform.rotation, obstacleLayerMask))
+        if (Physics.CheckBox(rawLedgePointForArms + (controller.height / 2 + 0.05f) * Vector3.up, new(controller.radius, controller.height / 2, controller.radius), transform.rotation, obstacleLayerMask))
         {
             return false;
         }
@@ -291,8 +356,18 @@ public class ParkourManager : MonoBehaviour
     private void ClimbUp(Vector3 posToTransfer)
     {
         currentAnchorPoint = posToTransfer;
+        Debug.DrawRay(currentAnchorPoint, Vector3.up, Color.red, 5);
+        animBridge.SetCurrentAnchorPoint(currentAnchorPoint);
         ctx.State = PlayerState.Climbing;
         currentNode = null;
+        if (animator != null)
+        {
+            animBridge.ResetHandIK();
+            animBridge.ResetHandPositions();
+            rootMotionWorks = true;
+            animator.CrossFade("Climbing", 0.15f, 0, 0f);
+            playingClimbUpDownAnim = false;
+        }
     }
 
     private void Shimmy()
@@ -302,6 +377,7 @@ public class ParkourManager : MonoBehaviour
             return;
         }
 
+        playingClimbUpDownAnim = false;
         float inputY = Input.GetAxisRaw("Vertical");
         float inputX = Input.GetAxisRaw("Horizontal");
         Vector3 moveVec = (currentNode.GlobalRight * inputX + currentNode.transform.up * inputY).normalized;
@@ -313,9 +389,6 @@ public class ParkourManager : MonoBehaviour
         }
 
         float project = currentNode.Project(transform.position);
-        Debug.Log($"{project} == {currentNode.Project(currentNode.Start)} = {Mathf.Abs(currentNode.Project(currentNode.Start) - project) <= 0.01f}");
-        Debug.Log($"{project} == {currentNode.Project(currentNode.End)} = {Mathf.Abs(currentNode.Project(currentNode.End) - project) <= 0.01f}");
-        Debug.Log($"{Vector3.Dot(moveVec, currentNode.GlobalRight)}");
         if (Mathf.Abs(currentNode.Project(currentNode.End) - project) <= 0.01f && Vector3.Dot(moveVec, currentNode.GlobalRight) > 0
             || Mathf.Abs(currentNode.Project(currentNode.Start) - project) <= 0.01f && Vector3.Dot(moveVec, currentNode.GlobalRight) < 0)
         {
@@ -323,10 +396,13 @@ public class ParkourManager : MonoBehaviour
             return;
         }
 
+        Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+        offset.y = hangingOffset.y;
         Vector3 move = Mathf.Sign(Vector3.Dot(moveVec, currentNode.GlobalRight)) * shimmySpeed * Time.deltaTime * currentNode.GlobalRight;
         Vector3 newPos = transform.position + move;
         float newPosProj = currentNode.Project(newPos);
-        newPos = currentNode.PointAt(newPosProj) + controller.radius * currentNode.GlobalNormal - controller.height * 0.75f * Vector3.up;
+        newPos = currentNode.PointAt(newPosProj) + offset;
+        currentAnchorPoint = newPos;
 
         controller.enabled = false;
         transform.position = newPos;
@@ -341,9 +417,87 @@ public class ParkourManager : MonoBehaviour
             return;
         }
 
+        var (oldLeft, oldRight) = (Vector3.zero, Vector3.zero);
+        float inputY = Input.GetAxisRaw("Vertical");
+        float inputX = Input.GetAxisRaw("Horizontal");
+        Vector2 inputVec = new(inputX, inputY);
+        Vector3 moveVec = Vector3.zero;
+
+        if (currentNode != null)
+        {
+            Vector3 oldOffset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+            oldOffset.y = hangingOffset.y;
+
+            (oldLeft, oldRight) = CalculatePointForArms(currentAnchorPoint - oldOffset, bestNode);
+            moveVec = (currentNode.GlobalRight * inputX + currentNode.transform.up * inputY).normalized;
+        }
+
+        Vector3 offset = hangingOffset.x * -bestNode.GlobalNormal + hangingOffset.z * -bestNode.GlobalNormal;
+        offset.y = hangingOffset.y;
+        currentAnchorPoint = bestNode.PointAtProject(transform.position) + offset;
+        float distance = Vector3.Distance(transform.position, currentAnchorPoint);
+
+        Vector3 toNextNode = currentAnchorPoint - transform.position;
+        float dot = Vector3.Dot(toNextNode.normalized, transform.right);
+        var (newLeft, newRight) = CalculatePointForArms(currentAnchorPoint - offset, bestNode);
+
+        if (inputY < 0 || toNextNode.magnitude >= minDistanceToJumpLeftRightInHanging)
+        {
+            if (animator != null)
+            {
+                if (oldLeft != Vector3.zero && oldRight != Vector3.zero)
+                {
+                    animBridge.SetPositionsForHandsOld(oldLeft, oldRight);
+                }
+                animBridge.SetPositionsForHandsNext(newLeft, newRight);
+                Vector3 toNextNodeDir = toNextNode.normalized;
+                animator.SetFloat("HopX", Vector3.Dot(toNextNodeDir, currentNode.GlobalRight));
+                animator.SetFloat("HopY", Vector3.Dot(toNextNodeDir, Vector3.up));
+                animator.CrossFade("Braced Hang Hop", 0.1f, 0, 0f);
+                currentNode = bestNode;
+                ctx.State = PlayerState.BracedHangHop;
+                rootMotionWorks = true;
+            }
+            return;
+        }
+
+        bool lastPlayingClimbUpDownAnim = playingClimbUpDownAnim;
+        if (animator != null && ctx.State == PlayerState.Hanging && !rootMotionWorks && !playingClimbUpDownAnim && distance < minDistanceToJumpUpDownInHanging)
+        {
+            currentHandState = HandState.Left;
+            playingClimbUpDownAnim = true;
+        }
+        else if (distance >= minDistanceToJumpUpDownInHanging)
+        {
+            PlayHangingAnim();
+            Debug.Log($"Jumping to ledge up/down (distance = {distance}, minDistanceToJump = {minDistanceToJumpUpDownInHanging})");
+            return;
+        }
+
+        if (playingClimbUpDownAnim && lastPlayingClimbUpDownAnim)
+        {
+            currentHandState = currentHandState switch
+            {
+                HandState.Left => HandState.Right,
+                _ => HandState.Left
+            };
+        }
+
         currentNode = bestNode;
-        currentAnchorPoint = currentNode.PointAtProject(transform.position) + controller.radius * currentNode.GlobalNormal - controller.height * 0.75f * Vector3.up;
         ctx.State = PlayerState.Climbing;
+
+        string climbClipName = currentHandState == HandState.Left ? "Climbing Up Wall Left Hand" : "Climbing Up Wall Right Hand";
+        animator.CrossFade(climbClipName, 0.15f, 0, 0f);
+        Debug.Log($"Cross fade to {climbClipName}");
+        if (currentHandState == HandState.Left)
+        {
+            animBridge.SetLeftHandPositionNext(newLeft);
+        }
+        else
+        {
+            animBridge.SetRightHandPositionNext(newRight);
+        }
+        rootMotionWorks = true;
     }
 
     private void DropFromHanging()
@@ -361,31 +515,176 @@ public class ParkourManager : MonoBehaviour
 
     private void DropIntoHanging(ParkourNode targetNode)
     {
-        TransferToNextLedge(targetNode);
+        // TODO: из-за мгновенной телепортации без анимации после перехода в Hanging вызывается DropFromHanging(),
+        //       из-за которого игрок падает со стены
+        currentNode = targetNode;
+        ctx.State = PlayerState.Hanging;
+        Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+        offset.y = hangingOffset.y;
+        currentAnchorPoint = currentNode.PointAtProject(transform.position) + offset;
+        targetPosForLinearTransfering = currentAnchorPoint;
+        targetRotForLinearTransfering = Quaternion.LookRotation(-currentNode.GlobalNormal);
+        linearTransfer = true;
+        PlayHangingAnim();
     }
 
     private void TransferIfClimbing()
     {
-        if (ctx.State != PlayerState.Climbing)
+        if (ctx.State != PlayerState.Climbing || currentNode == null || animator.IsInTransition(0))
         {
             return;
         }
 
-        Quaternion targetRot = currentNode != null ? Quaternion.LookRotation(-currentNode.GlobalNormal) : transform.rotation;
+        Quaternion targetRot = Quaternion.LookRotation(-currentNode.GlobalNormal);
         Vector3 targetPos = currentAnchorPoint;
+        float distSqr = (transform.position - targetPos).sqrMagnitude;
+        bool reachedTarget = distSqr <= 0.25f; // ~50cm
+        var stateInfo = animator.GetCurrentAnimatorStateInfo(0);
+        bool animFinishedStep = stateInfo.normalizedTime >= 0.85f;
 
+        if (animFinishedStep && reachedTarget)
+        {
+            targetPosForLinearTransfering = targetPos;
+            targetRotForLinearTransfering = targetRot;
+            linearTransfer = true;
+            rootMotionWorks = false;
+
+            ctx.State = PlayerState.Hanging;
+
+            float inputX = Input.GetAxisRaw("Horizontal");
+            float inputY = Input.GetAxisRaw("Vertical");
+            Vector2 inputVec = new(inputX, inputY);
+
+            if (inputVec.sqrMagnitude <= 0.001f)
+            {
+                PlayHangingAnim();
+            }
+            return;
+        }
+
+        if (!animator.IsInTransition(0)
+            && (stateInfo.IsName("Climbing Up Wall Left Hand") || stateInfo.IsName("Climbing Up Wall Right Hand")))
+        {
+            MatchTargetWeightMask positionMask = new(Vector3.one, 1f);
+
+            animator.MatchTarget(
+                targetPos,
+                targetRot,
+                AvatarTarget.Root,
+                positionMask,
+                0.15f,
+                0.85f
+            );
+        }
+    }
+
+    private void TransferIfHangHopping()
+    {
+        if (ctx.State != PlayerState.BracedHangHop || currentNode == null || animator.IsInTransition(0))
+        {
+            return;
+        }
+
+        Quaternion targetRot = Quaternion.LookRotation(-currentNode.GlobalNormal);
+        Vector3 targetPos = currentAnchorPoint;
+        float distSqr = (transform.position - targetPos).sqrMagnitude;
+        bool reachedTarget = distSqr <= 0.25f; // ~50cm
+        var stateInfo = animator.GetCurrentAnimatorStateInfo(0);
+        bool animFinishedStep = stateInfo.normalizedTime >= 0.5f && IsHangHopAnimationClip(stateInfo);
+
+        Debug.Log($"TransferIfHangHopping: {distSqr} ({reachedTarget}), {animFinishedStep}, {rootMotionWorks}, {animator.IsInTransition(0)}, {IsHangHopAnimationClip(stateInfo)}");
+
+        if (animFinishedStep && reachedTarget)
+        {
+            Debug.Log("teleportation");
+            targetPosForLinearTransfering = targetPos;
+            targetRotForLinearTransfering = targetRot;
+            linearTransfer = true;
+            rootMotionWorks = false;
+
+            ctx.State = PlayerState.Hanging;
+            PlayHangingAnim();
+            return;
+        }
+
+        if (currentNode != null && rootMotionWorks && !animator.IsInTransition(0) && IsHangHopAnimationClip(stateInfo))
+        {
+            Debug.Log("match target for hang hop animations");
+            MatchTargetWeightMask positionMask = new(Vector3.one, 1f);
+
+            animator.MatchTarget(
+                targetPos,
+                targetRot,
+                AvatarTarget.Root,
+                positionMask,
+                0.15f,
+                0.85f
+            );
+        }
+    }
+
+    private bool IsHangHopAnimationClip(AnimatorStateInfo state)
+    {
+        return state.IsName("Braced Hang Hop");
+    }
+
+    private void TransferLinear(Vector3 targetPos, Quaternion targetRot)
+    {
         if (transform.position == targetPos && transform.rotation == targetRot)
         {
-            ctx.State = currentNode != null ? PlayerState.Hanging : PlayerState.Idle;
+            linearTransfer = false;
             return;
         }
 
-        Quaternion newRot = Quaternion.RotateTowards(transform.rotation, targetRot, transferRotationSpeed * Time.deltaTime);
-        Vector3 newPos = Vector3.MoveTowards(transform.position, targetPos, transferMovingSpeed * Time.deltaTime);
-
         controller.enabled = false;
-        transform.SetPositionAndRotation(newPos, newRot);
+        transform.position = Vector3.MoveTowards(transform.position, targetPos, transferMovingSpeed * Time.deltaTime);
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, transferRotationSpeed * Time.deltaTime);
         controller.enabled = true;
+    }
+
+    private (Vector3 left, Vector3 right) CalculatePointForArms(Vector3 currentLedgePointForArms, ParkourNode node)
+    {
+        float distance = handLength;
+        if (node.Length != 0)
+        {
+            float rawDistance = node.Length / 2f;
+            distance = Mathf.Clamp(rawDistance, 0, shoulderLength / 2f);
+        }
+
+        Vector3 left = currentLedgePointForArms - node.Right * distance;
+        Vector3 right = currentLedgePointForArms + node.Right * distance;
+
+        return (left, right);
+    }
+
+    private void PlayHangingAnim()
+    {
+        if (animator != null && currentNode != null)
+        {
+            Vector3 offset = hangingOffset.x * -currentNode.GlobalNormal + hangingOffset.z * -currentNode.GlobalNormal;
+            offset.y = hangingOffset.y;
+            var (left, right) = CalculatePointForArms(currentAnchorPoint - offset, currentNode);
+            animBridge.SetPositionsForHands(left, right);
+            animator.CrossFade("Hanging Idle", 0.15f, 0, 0f);
+            playingClimbUpDownAnim = false;
+        }
+    }
+
+    private AnimationClip GetAnimationClipByName(string clipName)
+    {
+        if (animator == null || animator.runtimeAnimatorController == null)
+        {
+            return null;
+        }
+
+        foreach (AnimationClip clip in animator.runtimeAnimatorController.animationClips)
+        {
+            if (clip.name == clipName)
+            {
+                return clip;
+            }
+        }
+        return null;
     }
 
     private void OnDrawGizmos()
